@@ -357,44 +357,141 @@
     if (e.key === "Escape") { closeDrawer(); closeOrders(); closeOwner(); }
   });
 
-  /* ---------- Scrollytelling: the pour is the timeline ---------- */
+  /* ---------- Scrollytelling: one continuous pour ---------- */
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var stage = $("beanStage");
-  var fill = $("pourFill");
   var bloom = document.querySelector(".mega-bloom");
+  var dripperFig = document.querySelector(".dripper-fig");
+
+  /* The pour is ONE SVG path spanning scenes 1-3, measured from the live
+     layout: it leaves the bottom of the hero vessel, crosses the scene 1->2
+     seam, lands in the dripper cone, runs down through the server, crosses
+     the scene 2->3 seam and ends in the finale cup. It is always fully
+     drawn — scroll only animates the bean and the headline. */
+  var pourWrap = $("pourWrap");
+  var pourSvg = $("pourSvg");
+  function smoothPath(pts) {
+    var d = "M" + pts[0][0].toFixed(1) + "," + pts[0][1].toFixed(1);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+      d += "C" + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + "," + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) +
+           " " + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + "," + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) +
+           " " + p2[0].toFixed(1) + "," + p2[1].toFixed(1);
+    }
+    return d;
+  }
+  /* Where a point of the dripper photo actually renders: the img is cropped
+     with object-fit:cover and object-position:77% 50%, so the cone's axis
+     (source x = 0.495, where the kettle stream lands) is NOT at the box's
+     47.5% mark except by luck. Compute it from the natural size. */
+  function photoPoint(img, fx, fy) {
+    var r = img.getBoundingClientRect();
+    var nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!nw || !nh || r.width < 1) return null;
+    var scale = Math.max(r.width / nw, r.height / nh);
+    var rw = nw * scale, rh = nh * scale;
+    var ox = (r.width - rw) * 0.77, oy = (r.height - rh) * 0.5;
+    return [r.left + ox + fx * rw, r.top + oy + fy * rh];
+  }
+
+  function layoutPour() {
+    if (!pourWrap || !pourSvg || !dripperFig) return;
+    var vessel = document.querySelector(".vessel-wrap");
+    var finaleStage = document.querySelector(".finale-stage");
+    var scene2 = $("bloom"), scene3 = $("finale");
+    if (!vessel || !finaleStage || !scene2 || !scene3) return;
+    var wrap = pourWrap.getBoundingClientRect();
+    if (wrap.width < 10 || wrap.height < 10) return;
+    var v = vessel.getBoundingClientRect();
+    var f = dripperFig.getBoundingClientRect();
+    var t = finaleStage.getBoundingClientRect();
+    function rel(x, y) { return [x - wrap.left, y - wrap.top]; }
+    /* Start embedded in the vessel's dark base so the stream can never
+       read as detached from it. */
+    var a = rel(v.left + v.width / 2, v.bottom - 16);
+    /* Cone axis from the rendered photo; fall back to box fractions until
+       the image has loaded. */
+    var dripperImg = dripperFig.querySelector("img");
+    var cAbs = dripperImg ? photoPoint(dripperImg, 0.495, 0.145) : null;
+    var dAbs = dripperImg ? photoPoint(dripperImg, 0.495, 0.995) : null;
+    if (!cAbs) { cAbs = [f.left + 0.475 * f.width, f.top + 0.145 * f.height]; dAbs = [cAbs[0], f.bottom - 4]; }
+    var c = rel(cAbs[0], cAbs[1]);                               /* into the dripper cone */
+    var dEnd = rel(dAbs[0], dAbs[1]);                            /* out of the server */
+    var entry = [c[0], f.top - wrap.top - 4];                    /* pins the in-figure run vertical */
+    var seam1 = scene2.getBoundingClientRect().top - wrap.top;
+    var seam2 = scene3.getBoundingClientRect().top - wrap.top;
+    var fin = rel(t.left + 0.5 * t.width, t.top + 0.38 * t.height); /* the finale cup */
+    var pts;
+    if (wrap.width > 1020) {
+      /* Desktop: side copy sits right of the vessel and left of the dripper
+         run, so the pour falls almost straight, pinned vertical through
+         the dripper figure. */
+      var a2 = [a[0], a[1] + 110];
+      var b = [a[0] + (c[0] - a[0]) * 0.5, seam1];                /* crossing seam 1->2 */
+      var e = [dEnd[0], seam2];                                   /* crossing seam 2->3 */
+      pts = [a, a2, b, entry, c, dEnd, e, fin];
+    } else {
+      /* Stacked layouts: text blocks sit directly under the vessel and the
+         dripper, so after a short straight drop the pour steps out to the
+         right gutter, crosses each seam there, and curves back to the
+         cone and the cup. */
+      var gx = wrap.width - 14;
+      var a2m = [a[0], a[1] + 80];
+      var g0 = [gx, a[1] + 300];
+      var g1 = [gx, seam1];                                       /* crossing seam 1->2 */
+      var mid = [gx, dEnd[1] + (seam2 - dEnd[1]) * 0.45];
+      var cross = [gx, seam2];                                    /* crossing seam 2->3 */
+      pts = [a, a2m, g0, g1, entry, c, dEnd, mid, cross, fin];
+    }
+    var d = smoothPath(pts);
+    pourSvg.setAttribute("viewBox", "0 0 " + wrap.width.toFixed(1) + " " + wrap.height.toFixed(1));
+    ["pourHalo", "pourBase", "pourFlow"].forEach(function (id) {
+      var p = $(id);
+      if (p) p.setAttribute("d", d);
+    });
+  }
+
   function onScroll() {
-    if (reduced) return;
     var y = window.scrollY || 0;
-    /* Bean splits as the first screen scrolls away */
+    var vh = window.innerHeight;
+    /* Bean splits as the first screen scrolls away. */
     if (stage) {
-      var p = Math.min(1, Math.max(0, y / (window.innerHeight * 0.85)));
+      var p = Math.min(1, Math.max(0, y / (vh * 0.85)));
       var l = stage.querySelector(".bean-half-l");
       var r = stage.querySelector(".bean-half-r");
       var fall = $("beanFall");
-      var stream = stage.querySelector(".stream");
       if (l && r) {
-        l.style.transform = "translateX(" + (-100 - p * 46) + "%) rotate(" + (-p * 16) + "deg)";
-        r.style.transform = "translateX(" + (p * 46) + "%) rotate(" + (p * 16) + "deg)";
+        l.style.transform = "translateX(" + (-50 - p * 17) + "%) rotate(" + (-p * 15) + "deg)";
+        r.style.transform = "translateX(" + (-50 + p * 17) + "%) rotate(" + (p * 15) + "deg)";
       }
       if (fall) fall.style.opacity = p > 0.25 && p < 0.95 ? String(Math.min(1, (p - 0.25) * 3)) : "0";
-      if (stream) stream.style.opacity = p > 0.6 ? "1" : "0";
-    }
-    /* The thread fills through scenes 1–2 */
-    if (fill) {
-      var max = window.innerHeight * 2;
-      fill.style.height = Math.min(100, (y / max) * 100) + "%";
     }
     /* "LET IT BLOOM" rises into place */
     if (bloom) {
       var b = bloom.getBoundingClientRect();
-      if (b.top < window.innerHeight * 0.92) bloom.classList.add("in");
+      if (b.top < vh * 0.94) bloom.classList.add("in");
     }
   }
-  var ticking = false;
-  window.addEventListener("scroll", function () {
-    if (!ticking) { ticking = true; requestAnimationFrame(function () { onScroll(); ticking = false; }); }
-  }, { passive: true });
-  onScroll();
+
+  layoutPour();
+  window.addEventListener("resize", layoutPour);
+  window.addEventListener("load", layoutPour);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(layoutPour);
+  if (reduced) {
+    if (bloom) bloom.classList.add("in");
+  } else {
+    var ticking = false;
+    window.addEventListener("scroll", function () {
+      if (!ticking) { ticking = true; requestAnimationFrame(function () { onScroll(); ticking = false; }); }
+    }, { passive: true });
+    onScroll();
+    if (bloom && "IntersectionObserver" in window) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { bloom.classList.add("in"); io.disconnect(); } });
+      }, { threshold: 0.15 });
+      io.observe(bloom);
+    }
+  }
 
   var floatBtn = $("floatBtn");
   if (floatBtn) floatBtn.addEventListener("click", function () {

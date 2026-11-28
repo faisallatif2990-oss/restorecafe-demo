@@ -357,20 +357,50 @@
     if (e.key === "Escape") { closeDrawer(); closeOrders(); closeOwner(); }
   });
 
-  /* ---------- 3D tilt on ritual cards ---------- */
-  var fine = window.matchMedia("(pointer: fine)").matches;
+  /* ---------- Scrollytelling: the pour is the timeline ---------- */
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (fine && !reduced) {
-    document.querySelectorAll("[data-tilt]").forEach(function (card) {
-      card.addEventListener("pointermove", function (e) {
-        var r = card.getBoundingClientRect();
-        var x = (e.clientX - r.left) / r.width - 0.5;
-        var y = (e.clientY - r.top) / r.height - 0.5;
-        card.style.transform = "rotateY(" + (x * 7).toFixed(2) + "deg) rotateX(" + (-y * 7).toFixed(2) + "deg)";
-      });
-      card.addEventListener("pointerleave", function () { card.style.transform = ""; });
-    });
+  var stage = $("beanStage");
+  var fill = $("pourFill");
+  var bloom = document.querySelector(".mega-bloom");
+  function onScroll() {
+    if (reduced) return;
+    var y = window.scrollY || 0;
+    /* Bean splits as the first screen scrolls away */
+    if (stage) {
+      var p = Math.min(1, Math.max(0, y / (window.innerHeight * 0.85)));
+      var l = stage.querySelector(".bean-half-l");
+      var r = stage.querySelector(".bean-half-r");
+      var fall = $("beanFall");
+      var stream = stage.querySelector(".stream");
+      if (l && r) {
+        l.style.transform = "translateX(" + (-100 - p * 46) + "%) rotate(" + (-p * 16) + "deg)";
+        r.style.transform = "translateX(" + (p * 46) + "%) rotate(" + (p * 16) + "deg)";
+      }
+      if (fall) fall.style.opacity = p > 0.25 && p < 0.95 ? String(Math.min(1, (p - 0.25) * 3)) : "0";
+      if (stream) stream.style.opacity = p > 0.6 ? "1" : "0";
+    }
+    /* The thread fills through scenes 1–2 */
+    if (fill) {
+      var max = window.innerHeight * 2;
+      fill.style.height = Math.min(100, (y / max) * 100) + "%";
+    }
+    /* "LET IT BLOOM" rises into place */
+    if (bloom) {
+      var b = bloom.getBoundingClientRect();
+      if (b.top < window.innerHeight * 0.92) bloom.classList.add("in");
+    }
   }
+  var ticking = false;
+  window.addEventListener("scroll", function () {
+    if (!ticking) { ticking = true; requestAnimationFrame(function () { onScroll(); ticking = false; }); }
+  }, { passive: true });
+  onScroll();
+
+  var floatBtn = $("floatBtn");
+  if (floatBtn) floatBtn.addEventListener("click", function () {
+    var menu = $("menu");
+    if (menu) menu.scrollIntoView({ behavior: reduced ? "auto" : "smooth" });
+  });
 
   renderTabs();
   renderMenu();
